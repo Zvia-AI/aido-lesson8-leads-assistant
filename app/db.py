@@ -54,7 +54,7 @@ class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    title: Mapped[str] = mapped_column(String(120), default="New chat")
+    title: Mapped[str] = mapped_column(String(120), default="שיחה חדשה")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     messages: Mapped[list["Message"]] = relationship(back_populates="conversation", order_by="Message.id")
