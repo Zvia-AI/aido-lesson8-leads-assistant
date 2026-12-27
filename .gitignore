@@ -1,6 +1,9 @@
 .env
 *.db
-.venv/
+*.db-journal
 __pycache__/
+*.pyc
+.venv/
 .pytest_cache/
 evals/out/
+.DS_Store
