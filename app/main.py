@@ -46,7 +46,8 @@ class LoginIn(BaseModel):
 
 class ChatIn(BaseModel):
     conversation_id: int | None = None
-    message: str = Field(default="", max_length=4000)
+    # Length is checked in limits.check_length, so the refusal is in Hebrew and not a 422.
+    message: str = Field(default="", max_length=20000)
 
 
 # ---------------------------------------------------------------------------
@@ -127,10 +128,11 @@ def list_messages(conversation_id: int, request: Request, db: Session = Depends(
 
 @app.post("/api/chat")
 def chat(payload: ChatIn, request: Request, db: Session = Depends(get_db)):
-    """One turn. Checks the three limits, then streams the agent's events as SSE."""
+    """One turn. Checks the three limits before the model is called, then streams the agent's events as SSE."""
     user = auth.current_user(request, db)
     if not payload.message.strip():
         raise HTTPException(400, "ההודעה ריקה.")
+    limits.check_length(payload.message)
     limits.check_rate_limit(db, user.id)
     limits.check_daily_cap(db)
 
@@ -163,5 +165,6 @@ def chat(payload: ChatIn, request: Request, db: Session = Depends(get_db)):
 def stats(request: Request, db: Session = Depends(get_db)):
     user = auth.current_user(request, db)
     return {"spend_today_usd": round(limits.spend_today_usd(db), 4), "daily_cap_usd": settings.daily_cap_usd,
-            "messages_last_hour": limits.messages_last_hour(db, user.id), "rate_limit_per_hour": settings.rate_limit_per_hour}
+            "messages_last_hour": limits.messages_last_hour(db, user.id), "rate_limit_per_hour": settings.rate_limit_per_hour,
+            "max_message_chars": limits.MAX_MESSAGE_CHARS}
 

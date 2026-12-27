@@ -4,6 +4,10 @@
   const state = { user: null, conversations: [], current: null, streaming: false };
 
   const TOOL_LABELS = { query_leads: "בדיקת לידים", add_lead: "הוספת ליד" };
+  // The same limit as the server (app/limits.py): checked here too, so a long message is never sent.
+  const MAX_CHARS = 1000;
+  const COUNTER_FROM = 800;
+  const TOO_LONG = (n) => `ההודעה ארוכה מדי: ${n.toLocaleString("he-IL")} תווים, והמגבלה היא ${MAX_CHARS.toLocaleString("he-IL")}. אפשר לקצר ולשלוח שוב.`;
   const HINTS = ["כמה לידים פעילים יש?", "מה אחוז הסגירה?", "מי בשלב הצעת מחיר בהמתנה?"];
   // Dates, phone numbers, e-mails and amounts keep their own left-to-right order inside Hebrew text.
   // The tools speak YYYY-MM-DD; people read DD/MM/YYYY.
@@ -164,14 +168,21 @@
 
   // ---------- send + stream ----------
   $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); } });
-  $("input").addEventListener("input", () => { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px"; });
+  function updateCounter() {
+    const n = $("input").value.length;
+    $("counter").textContent = n >= COUNTER_FROM ? `${n.toLocaleString("he-IL")} / ${MAX_CHARS.toLocaleString("he-IL")}` : "";
+    $("counter").classList.toggle("over", n > MAX_CHARS);
+    if (n <= MAX_CHARS && $("status").textContent.startsWith("ההודעה ארוכה")) setStatus("");
+  }
+  $("input").addEventListener("input", () => { const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px"; updateCounter(); });
 
   $("composer").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (state.streaming) return;
     const text = $("input").value.trim();
     if (!text) return;
-    $("input").value = ""; $("input").style.height = "auto";
+    if (text.length > MAX_CHARS) { setStatus(TOO_LONG(text.length)); return; }
+    $("input").value = ""; $("input").style.height = "auto"; updateCounter();
     if ($("messages").querySelector(".empty")) $("messages").innerHTML = "";
     addBubble("user", text);
 

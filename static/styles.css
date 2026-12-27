@@ -92,6 +92,9 @@ button:disabled { opacity: .6; cursor: default; }
 .composer { display: flex; gap: 10px; align-items: flex-end; padding: 12px max(24px, calc((100% - var(--column)) / 2)) 20px; }
 .composer textarea { flex: 1; resize: none; font: inherit; padding: 11px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--text); max-height: 160px; }
 .composer textarea::placeholder { color: var(--text); }
+.counter { align-self: center; font-size: 13px; white-space: nowrap; }
+.counter:empty { display: none; }
+.counter.over { color: var(--error); font-weight: 500; }
 
 /* ---------- phone width ---------- */
 @media (max-width: 760px) {
