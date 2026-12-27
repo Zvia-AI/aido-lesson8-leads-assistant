@@ -10,10 +10,11 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-from . import query_leads
+from . import add_lead, query_leads
 
 _HANDLERS: dict[str, tuple[dict[str, Any], Callable[[dict[str, Any], Session], dict[str, Any]]]] = {
     query_leads.TOOL["name"]: (query_leads.TOOL, query_leads.run),
+    add_lead.TOOL["name"]: (add_lead.TOOL, add_lead.run),
 }
 
 TOOLS: list[dict[str, Any]] = [tool for tool, _ in _HANDLERS.values()]
