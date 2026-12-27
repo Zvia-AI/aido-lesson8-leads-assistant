@@ -187,7 +187,7 @@ def test_server_errors_are_hebrew(client):
     assert r.status_code == 400 and HEBREW.search(r.json()["detail"])
 
 
-# ---------- scrolling, the column and dates (issue 19) ----------
+# ---------- scrolling, the column and dates ----------
 
 def _node(script: str) -> str:
     import shutil

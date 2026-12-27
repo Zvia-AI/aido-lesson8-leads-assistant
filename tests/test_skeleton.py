@@ -1,4 +1,4 @@
-"""Ticket #1: nothing of the bakery template is left (sales, suppliers, invoices, images, digest)."""
+"""Nothing of the bakery template is left (sales, suppliers, invoices, images, digest)."""
 import re
 
 from app.config import ROOT
