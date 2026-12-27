@@ -1,4 +1,4 @@
-"""Ticket #2: GitHub runs pytest with the model mocked, and no secrets live in the workflow."""
+"""GitHub runs pytest with the model mocked, and no secrets live in the workflow."""
 import yaml
 
 from app.config import ROOT

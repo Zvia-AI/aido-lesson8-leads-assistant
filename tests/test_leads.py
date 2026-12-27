@@ -1,4 +1,4 @@
-"""Ticket #3: the leads table and the 20 starting leads from data/leads.csv."""
+"""The leads table and the 20 starting leads from data/leads.csv."""
 from datetime import date
 
 import pytest
