@@ -1,30 +1,68 @@
-// Leads Assistant — the UI layer. It displays what the backend sends; it remembers nothing itself.
+// Leads Assistant - the UI layer. It displays what the backend sends; it remembers nothing itself.
 (() => {
   const $ = (id) => document.getElementById(id);
   const state = { user: null, conversations: [], current: null, streaming: false };
 
+  const TOOL_LABELS = { query_leads: "בדיקת לידים", add_lead: "הוספת ליד" };
+  const HINTS = ["כמה לידים פעילים יש?", "מה אחוז הסגירה?", "מי בשלב הצעת מחיר בהמתנה?"];
+  // Phone numbers, e-mails and amounts keep their own left-to-right order inside Hebrew text.
+  const LTR_RUN = /(\+?\d[\d\-\s]{5,}\d|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\$\d[\d,.]*)/;
+
   // ---------- helpers ----------
+  function errorText(detail, status) {
+    if (typeof detail === "string" && detail) return detail;
+    if (status === 422 || Array.isArray(detail)) return "הפרטים שנשלחו לא תקינים.";
+    return "משהו השתבש. אפשר לנסות שוב.";
+  }
   async function api(path, options = {}) {
     const res = await fetch(path, { headers: { "Content-Type": "application/json" }, credentials: "same-origin", ...options });
-    if (res.status === 401) { showLogin(); throw new Error("Please sign in."); }
+    if (res.status === 401 && path !== "/api/login") { showLogin(); throw new Error("צריך להיכנס שוב."); }
     if (!res.ok) {
-      let detail = res.statusText;
-      try { detail = (await res.json()).detail || detail; } catch (_) {}
-      throw new Error(detail);
+      let detail = null;
+      try { detail = (await res.json()).detail; } catch (_) {}
+      throw new Error(errorText(detail, res.status));
     }
     return res.status === 204 ? null : res.json();
   }
-  function render(md) {
-    if (window.marked) { try { return marked.parse(md, { breaks: true }); } catch (_) {} }
-    const div = document.createElement("div"); div.textContent = md; return div.innerHTML.replace(/\n/g, "<br>");
-  }
   function escapeHtml(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+
+  // Markdown from the model becomes HTML only through DOMPurify. Raw HTML inside the reply
+  // (for example a lead named "<img onerror=...>") is escaped first, so it shows as text.
+  let markdown = null;
+  function setupMarkdown() {
+    if (markdown || !window.marked || !window.DOMPurify) return markdown;
+    const renderer = new marked.Renderer();
+    renderer.html = (html) => escapeHtml(typeof html === "string" ? html : (html && html.text) || "");
+    markdown = (md) => DOMPurify.sanitize(marked.parse(md, { breaks: true, gfm: true, renderer }), { USE_PROFILES: { html: true } });
+    return markdown;
+  }
+  function isolateLtr(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (LTR_RUN.test(walker.currentNode.nodeValue) && !walker.currentNode.parentNode.closest("bdi")) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const frag = document.createDocumentFragment();
+      node.nodeValue.split(LTR_RUN).forEach((part, i) => {
+        if (!part) return;
+        if (i % 2) { const b = document.createElement("bdi"); b.dir = "ltr"; b.textContent = part; frag.appendChild(b); }
+        else frag.appendChild(document.createTextNode(part));
+      });
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+  function renderInto(el, md) {
+    const toHtml = setupMarkdown();
+    if (toHtml) el.innerHTML = toHtml(md);
+    else { el.textContent = md; el.style.whiteSpace = "pre-wrap"; } // no sanitizer: plain text only
+    isolateLtr(el);
+  }
   function setStatus(text) { $("status").textContent = text || ""; }
   function scrollDown() { const m = $("messages"); m.scrollTop = m.scrollHeight; }
+  function timeOf(when) { return when.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }); }
 
   // ---------- auth ----------
-  function showLogin() { $("login").classList.remove("hidden"); $("app").classList.add("hidden"); }
-  function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); $("who").textContent = state.user ? `signed in as ${state.user.name}` : ""; }
+  function showLogin() { $("login").classList.remove("hidden"); $("app").classList.add("hidden"); $("login-name").focus(); }
+  function showApp() { $("login").classList.add("hidden"); $("app").classList.remove("hidden"); $("who").textContent = state.user ? state.user.name : ""; }
 
   $("login-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -48,8 +86,8 @@
     const nav = $("conversations"); nav.innerHTML = "";
     for (const c of state.conversations) {
       const b = document.createElement("button");
-      b.textContent = c.title; b.title = c.title;
-      if (c.id === state.current) b.classList.add("active");
+      b.type = "button"; b.dir = "rtl"; b.textContent = c.title; b.title = c.title;
+      if (c.id === state.current) { b.classList.add("active"); b.setAttribute("aria-current", "true"); }
       b.addEventListener("click", () => openConversation(c.id));
       nav.appendChild(b);
     }
@@ -57,33 +95,61 @@
   async function openConversation(id) {
     state.current = id;
     const conv = state.conversations.find((c) => c.id === id);
-    $("conv-title").textContent = conv ? conv.title : "Chat";
+    $("conv-title").textContent = conv ? conv.title : "שיחה";
     renderConversations();
     const messages = await api(`/api/conversations/${id}/messages`);
-    const box = $("messages"); box.innerHTML = "";
+    $("messages").innerHTML = "";
     for (const m of messages) addBubble(m.role, m.content, { time: m.created_at });
     if (!messages.length) renderEmpty();
     scrollDown();
   }
   function renderEmpty() {
-    $("messages").innerHTML = `<div class="empty"><p>Ask about the leads.</p></div>`;
+    const box = $("messages"); box.innerHTML = "";
+    const div = document.createElement("div"); div.className = "empty";
+    const p = document.createElement("p"); p.textContent = "אפשר לשאול על הלידים, או להוסיף ליד חדש."; div.appendChild(p);
+    for (const hint of HINTS) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "hint"; b.textContent = hint;
+      b.addEventListener("click", () => { $("input").value = hint; $("input").focus(); });
+      div.appendChild(b);
+    }
+    box.appendChild(div);
   }
-  $("new-chat").addEventListener("click", () => { state.current = null; $("conv-title").textContent = "New chat"; renderConversations(); renderEmpty(); $("input").focus(); });
+  $("new-chat").addEventListener("click", () => { state.current = null; $("conv-title").textContent = "שיחה חדשה"; renderConversations(); renderEmpty(); $("input").focus(); });
 
   // ---------- messages ----------
   function addBubble(role, text, { time = null } = {}) {
     const div = document.createElement("div");
-    div.className = `msg ${role}`;
-    const who = role === "user" ? (state.user ? state.user.name : "You") : "Leads Assistant";
-    const initial = role === "user" ? who.trim().charAt(0).toUpperCase() : "✦";
-    const when = time ? new Date(time) : new Date();
-    const stamp = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    let inner = "";
-    inner += role === "user" ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : render(text);
-    div.innerHTML = `<div class="avatar ${role}">${initial}</div><div class="msg-body"><div class="msg-head"><span class="author">${escapeHtml(who)}</span>${role === "assistant" ? '<span class="tag">BOT</span>' : ""}<span class="time">${stamp}</span></div><div class="body">${inner}</div></div>`;
+    div.className = `msg ${role}`; div.dir = "rtl";
+    const head = document.createElement("div"); head.className = "msg-head";
+    const author = document.createElement("span"); author.className = "author";
+    author.textContent = role === "user" ? (state.user ? state.user.name : "אני") : "עוזר הלידים";
+    const stamp = document.createElement("span"); stamp.className = "time";
+    stamp.textContent = timeOf(time ? new Date(time + (time.endsWith("Z") ? "" : "Z")) : new Date());
+    head.append(author, stamp);
+    const body = document.createElement("div"); body.className = "body";
+    if (role === "user") { body.textContent = text; body.style.whiteSpace = "pre-wrap"; isolateLtr(body); }
+    else renderInto(body, text);
+    const msgBody = document.createElement("div"); msgBody.className = "msg-body";
+    msgBody.append(head, body);
+    div.appendChild(msgBody);
     $("messages").appendChild(div);
     scrollDown();
     return div;
+  }
+  function toolChip(meta, ev) {
+    const label = TOOL_LABELS[ev.name] || "כלי";
+    const failed = ev.status === "done" && (ev.summary || "").startsWith("error");
+    let chip = meta.querySelector(`.chip.tool[data-name="${ev.name}"].start`);
+    if (!chip) { chip = document.createElement("span"); chip.dataset.name = ev.name; meta.appendChild(chip); }
+    chip.className = `chip tool ${ev.status}${failed ? " failed" : ""}`;
+    chip.textContent = ev.status === "start" ? `${label} · מתבצע` : failed ? `${label} · לא הצליח` : `${label} · הושלם`;
+  }
+  function usageChip(meta, ev) {
+    const u = ev.usage || {};
+    const c = document.createElement("span"); c.className = "chip";
+    c.textContent = `טוקנים: ${(u.input_tokens || 0).toLocaleString("he-IL")} קלט, ${(u.output_tokens || 0).toLocaleString("he-IL")} פלט · עלות $${(ev.cost_usd || 0).toFixed(4)}`;
+    isolateLtr(c);
+    meta.appendChild(c);
   }
 
   // ---------- send + stream ----------
@@ -102,14 +168,16 @@
     const bot = addBubble("assistant", "");
     const body = bot.querySelector(".body"); body.classList.add("cursor");
     const meta = document.createElement("div"); meta.className = "meta"; bot.querySelector(".msg-body").appendChild(meta);
-    state.streaming = true; $("send").disabled = true; setStatus("thinking…");
+    state.streaming = true; $("send").disabled = true; setStatus("מכינים תשובה…");
     let full = "";
+    const showError = (message) => { full += `\n\n**שגיאה:** ${message}`; renderInto(body, full); };
     try {
       const res = await fetch("/api/chat", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversation_id: state.current, message: text }),
       });
-      if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail || d; } catch (_) {} throw new Error(d); }
+      if (res.status === 401) { showLogin(); throw new Error("צריך להיכנס שוב."); }
+      if (!res.ok) { let d = null; try { d = (await res.json()).detail; } catch (_) {} throw new Error(errorText(d, res.status)); }
       const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
@@ -120,14 +188,14 @@
           const line = raw.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "meta") { state.current = ev.conversation_id; if (ev.title) $("conv-title").textContent = ev.title; }
-          else if (ev.type === "text") { full += ev.text; body.innerHTML = render(full); scrollDown(); }
-          else if (ev.type === "tool") { const c = document.createElement("span"); c.className = `chip tool ${ev.status}`; c.textContent = `${ev.status === "start" ? "⚙" : "✓"} ${ev.name}${ev.summary ? ": " + ev.summary : ""}`; meta.appendChild(c); setStatus(`using ${ev.name}…`); }
-          else if (ev.type === "done") { const u = ev.usage || {}; const c = document.createElement("span"); c.className = "chip"; c.textContent = `${u.input_tokens || 0} in · ${u.output_tokens || 0} out · $${(ev.cost_usd || 0).toFixed(4)}`; meta.appendChild(c); }
-          else if (ev.type === "error") { full += `\n\n**Error:** ${ev.message}`; body.innerHTML = render(full); }
+          else if (ev.type === "text") { full += ev.text; renderInto(body, full); scrollDown(); }
+          else if (ev.type === "tool") { toolChip(meta, ev); setStatus(`${TOOL_LABELS[ev.name] || "כלי"}…`); }
+          else if (ev.type === "done") usageChip(meta, ev);
+          else if (ev.type === "error") showError(ev.message);
         }
       }
     } catch (err) {
-      full += `\n\n**Error:** ${err.message}`; body.innerHTML = render(full);
+      showError(err instanceof TypeError ? "אין חיבור לשרת. אפשר לנסות שוב." : err.message);
     } finally {
       body.classList.remove("cursor"); state.streaming = false; $("send").disabled = false; setStatus("");
       await loadConversationsQuiet();

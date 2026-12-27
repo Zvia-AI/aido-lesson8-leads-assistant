@@ -1,48 +1,61 @@
 <!doctype html>
-<html lang="en">
+<html lang="he" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Leads Assistant</title>
+  <title>עוזר הלידים - סטודיו שקד</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="/static/styles.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" defer></script>
+  <!-- Pinned versions with integrity hashes: a changed file is refused, and app.js then shows replies as plain text. -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"
+          integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi"
+          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.5.2/purify.min.js"
+          integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL"
+          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
 </head>
 <body>
-  <div id="login" class="modal hidden" role="dialog" aria-labelledby="login-title">
-    <form id="login-form" class="card">
-      <p class="kicker">LEADS ASSISTANT</p>
-      <h1 id="login-title">Sign in</h1>
-      <label>Your name<input id="login-name" name="name" autocomplete="username" required minlength="2" maxlength="40" placeholder="Dana"></label>
-      <label>Team password<input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
-      <button type="submit" class="primary">Enter</button>
+  <div id="login" class="login hidden" role="dialog" aria-labelledby="login-title">
+    <form id="login-form" class="card login-card">
+      <p class="kicker">סטודיו שקד</p>
+      <h1 id="login-title">כניסה לעוזר הלידים</h1>
+      <label for="login-name">שם</label>
+      <input id="login-name" name="name" autocomplete="username" required minlength="2" maxlength="40">
+      <label for="login-password">סיסמת הצוות</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="primary">כניסה</button>
       <p id="login-error" class="error" role="alert"></p>
     </form>
   </div>
 
   <div id="app" class="app hidden">
-    <aside class="sidebar">
+    <aside class="sidebar" aria-label="שיחות">
       <div class="brand">
-        <span class="dot"></span>
-        <div><strong>Leads Assistant</strong><small id="who"></small></div>
+        <span class="mark" aria-hidden="true"></span>
+        <div><strong>עוזר הלידים</strong><small id="who"></small></div>
       </div>
-      <button id="new-chat" class="primary wide">+ New chat</button>
-      <nav id="conversations" class="conversations" aria-label="Conversations"></nav>
+      <button id="new-chat" class="primary wide" type="button">+ שיחה חדשה</button>
+      <p class="section-title">שיחות</p>
+      <nav id="conversations" class="conversations" aria-label="רשימת השיחות"></nav>
       <div class="sidebar-foot">
-        <button id="logout" class="ghost">Sign out</button>
+        <button id="logout" class="ghost" type="button">יציאה</button>
       </div>
     </aside>
 
     <main class="main">
       <header class="topbar">
-        <h2 id="conv-title">New chat</h2>
-        <span id="status" class="status"></span>
+        <h2 id="conv-title">שיחה חדשה</h2>
+        <span id="status" class="status" aria-live="polite"></span>
       </header>
 
       <section id="messages" class="messages" aria-live="polite"></section>
 
       <form id="composer" class="composer">
-        <textarea id="input" rows="1" placeholder="Ask about the leads…" required></textarea>
-        <button id="send" type="submit" class="primary">Send</button>
+        <label for="input" class="visually-hidden">הודעה</label>
+        <textarea id="input" rows="1" dir="rtl" placeholder="שאלה על הלידים, או ליד חדש להוספה…" required></textarea>
+        <button id="send" type="submit" class="primary">שליחה</button>
       </form>
     </main>
   </div>

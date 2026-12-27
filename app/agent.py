@@ -193,7 +193,7 @@ def run_turn(db: Session, *, user: User, conversation: Conversation | None, text
     text = (text or "").strip()
 
     if conversation is None:
-        conversation = Conversation(user_id=user.id, title=(text or "New chat")[:60])
+        conversation = Conversation(user_id=user.id, title=(text or "שיחה חדשה")[:60])
         db.add(conversation)
         db.commit()
         db.refresh(conversation)
