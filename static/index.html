@@ -54,7 +54,8 @@
 
       <form id="composer" class="composer">
         <label for="input" class="visually-hidden">הודעה</label>
-        <textarea id="input" rows="1" dir="rtl" placeholder="שאלה על הלידים, או ליד חדש להוספה…" required></textarea>
+        <textarea id="input" rows="1" dir="rtl" maxlength="1000" aria-describedby="counter" placeholder="שאלה על הלידים, או ליד חדש להוספה…" required></textarea>
+        <small id="counter" class="counter" aria-live="polite"></small>
         <button id="send" type="submit" class="primary">שליחה</button>
       </form>
     </main>
