@@ -1,31 +1,37 @@
 """Tool definitions the model sees, and the dispatcher that runs them.
 
-Empty for now: query_leads (#4) and add_lead (#5) are added here.
+The agent has only the tools listed here (spec.md, section 6): nothing that
+deletes, edits or runs a free query.
 """
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-TOOLS: list[dict[str, Any]] = []
+from . import query_leads
 
-TOOL_NAMES = {t["name"] for t in TOOLS}
+_HANDLERS: dict[str, tuple[dict[str, Any], Callable[[dict[str, Any], Session], dict[str, Any]]]] = {
+    query_leads.TOOL["name"]: (query_leads.TOOL, query_leads.run),
+}
+
+TOOLS: list[dict[str, Any]] = [tool for tool, _ in _HANDLERS.values()]
+TOOL_NAMES = set(_HANDLERS)
 MAX_RESULT_CHARS = 12000
 
 
 def execute(name: str, tool_input: dict[str, Any], db: Session, *, user_id: int | None = None) -> str:
     """Run one tool and return its result as a JSON string for the model."""
     try:
-        result = {"error": f"unknown tool '{name}'"}
+        if name not in _HANDLERS:
+            result = {"error": f"unknown tool '{name}'"}
+        else:
+            result = _HANDLERS[name][1](tool_input if isinstance(tool_input, dict) else {}, db)
     except Exception as exc:  # the loop must survive a bad input; the model sees the error
+        db.rollback()
         result = {"error": f"{type(exc).__name__}: {exc}"}
     text = json.dumps(result, ensure_ascii=False, default=str)
     if len(text) > MAX_RESULT_CHARS:
         text = text[:MAX_RESULT_CHARS] + '... (truncated)"}'
     return text
-
-
-def _clean(d: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in d.items() if v is not None}
