@@ -5,8 +5,12 @@
 
   const TOOL_LABELS = { query_leads: "בדיקת לידים", add_lead: "הוספת ליד" };
   const HINTS = ["כמה לידים פעילים יש?", "מה אחוז הסגירה?", "מי בשלב הצעת מחיר בהמתנה?"];
-  // Phone numbers, e-mails and amounts keep their own left-to-right order inside Hebrew text.
-  const LTR_RUN = /(\+?\d[\d\-\s]{5,}\d|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\$\d[\d,.]*)/;
+  // Dates, phone numbers, e-mails and amounts keep their own left-to-right order inside Hebrew text.
+  // The tools speak YYYY-MM-DD; people read DD/MM/YYYY.
+  const ISO_DATE = /\b(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/g;
+  // How close to the bottom still counts as "reading the newest text", in pixels.
+  const FOLLOW_SLACK = 48;
+  const LTR_RUN = /(\d{2}\/\d{2}\/\d{4}|\+?\d[\d\-\s]{5,}\d|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\$\d[\d,.]*)/;
 
   // ---------- helpers ----------
   function errorText(detail, status) {
@@ -50,7 +54,9 @@
       node.parentNode.replaceChild(frag, node);
     }
   }
+  function displayDates(text) { return text.replace(ISO_DATE, "$3/$2/$1"); }
   function renderInto(el, md) {
+    md = displayDates(md);
     const toHtml = setupMarkdown();
     if (toHtml) el.innerHTML = toHtml(md);
     else { el.textContent = md; el.style.whiteSpace = "pre-wrap"; } // no sanitizer: plain text only
@@ -58,6 +64,10 @@
   }
   function setStatus(text) { $("status").textContent = text || ""; }
   function scrollDown() { const m = $("messages"); m.scrollTop = m.scrollHeight; }
+  function nearBottom() { const m = $("messages"); return m.scrollHeight - m.scrollTop - m.clientHeight <= FOLLOW_SLACK; }
+  // Run a change to the conversation, then keep the newest text in view, unless the
+  // reader had scrolled up on purpose before the change: then leave them where they are.
+  function follow(change) { const pinned = nearBottom(); change(); if (pinned) scrollDown(); }
   function timeOf(when) { return when.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }); }
 
   // ---------- auth ----------
@@ -188,16 +198,16 @@
           const line = raw.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
           const ev = JSON.parse(line.slice(6));
           if (ev.type === "meta") { state.current = ev.conversation_id; if (ev.title) $("conv-title").textContent = ev.title; }
-          else if (ev.type === "text") { full += ev.text; renderInto(body, full); scrollDown(); }
-          else if (ev.type === "tool") { toolChip(meta, ev); setStatus(`${TOOL_LABELS[ev.name] || "כלי"}…`); }
-          else if (ev.type === "done") usageChip(meta, ev);
-          else if (ev.type === "error") showError(ev.message);
+          else if (ev.type === "text") { full += ev.text; follow(() => renderInto(body, full)); }
+          else if (ev.type === "tool") { follow(() => toolChip(meta, ev)); setStatus(`${TOOL_LABELS[ev.name] || "כלי"}…`); }
+          else if (ev.type === "done") follow(() => usageChip(meta, ev));
+          else if (ev.type === "error") follow(() => showError(ev.message));
         }
       }
     } catch (err) {
-      showError(err instanceof TypeError ? "אין חיבור לשרת. אפשר לנסות שוב." : err.message);
+      follow(() => showError(err instanceof TypeError ? "אין חיבור לשרת. אפשר לנסות שוב." : err.message));
     } finally {
-      body.classList.remove("cursor"); state.streaming = false; $("send").disabled = false; setStatus("");
+      follow(() => body.classList.remove("cursor")); state.streaming = false; $("send").disabled = false; setStatus("");
       await loadConversationsQuiet();
     }
   });

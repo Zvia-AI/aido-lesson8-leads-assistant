@@ -185,3 +185,58 @@ def test_server_errors_are_hebrew(client):
     assert r.status_code == 401 and HEBREW.search(r.json()["detail"])
     r = client.post("/api/login", json={"name": "<b>", "password": "test-pass"})
     assert r.status_code == 400 and HEBREW.search(r.json()["detail"])
+
+
+# ---------- scrolling, the column and dates (issue 19) ----------
+
+def _node(script: str) -> str:
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    return subprocess.run(["node", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+
+def _js_const(name: str) -> str:
+    return re.search(rf"const {name} = (/.+/g?);", JS).group(1)
+
+
+def test_streamed_text_and_chips_keep_the_newest_text_in_view():
+    for event_code in ("follow(() => renderInto(body, full))", "follow(() => toolChip(meta, ev))",
+                       "follow(() => usageChip(meta, ev))", "follow(() => showError(ev.message))"):
+        assert event_code in JS
+    # The stream itself never jumps to the bottom without asking first.
+    stream = JS.split("const reader = res.body.getReader()", 1)[1].split("loadConversationsQuiet", 1)[0]
+    assert "scrollDown()" not in stream
+
+
+def test_a_reader_who_scrolled_up_is_not_pulled_back():
+    assert "function follow(change) { const pinned = nearBottom(); change(); if (pinned) scrollDown(); }" in JS
+    assert "m.scrollHeight - m.scrollTop - m.clientHeight <= FOLLOW_SLACK" in JS
+    assert 0 < int(re.search(r"const FOLLOW_SLACK = (\d+);", JS).group(1)) <= 80
+
+
+def test_conversation_and_composer_share_one_centered_column():
+    assert re.search(r"--column:\s*820px", CSS)
+    centered = "max(24px, calc((100% - var(--column)) / 2))"
+    assert f".messages {{ flex: 1; overflow-y: auto; padding: 20px {centered} 8px;" in CSS
+    assert f".composer {{ display: flex; gap: 10px; align-items: flex-end; padding: 12px {centered} 20px; }}" in CSS
+
+
+def test_phone_width_uses_the_full_width():
+    phone = CSS.split("@media (max-width: 760px)", 1)[1]
+    assert ".messages { padding: 14px 12px 6px; }" in phone
+    assert ".composer { padding: 10px 12px 14px; }" in phone
+
+
+def test_iso_dates_in_replies_are_shown_as_dd_mm_yyyy():
+    assert "md = displayDates(md);" in JS
+    out = _node(f"const R = {_js_const('ISO_DATE')}; "
+                "process.stdout.write(['בין 2026-11-01 ל-2026-11-30', 'טלפון 050-123-4567', '2026-13-01', 'v2026-11-01x']"
+                ".map(t => t.replace(R, '$3/$2/$1')).join('|'))")
+    assert out == "בין 01/11/2026 ל-30/11/2026|טלפון 050-123-4567|2026-13-01|v2026-11-01x"
+
+
+def test_a_shown_date_keeps_its_order_inside_hebrew():
+    out = _node(f"const R = {_js_const('LTR_RUN')}; process.stdout.write(String('נכנס ב-27/12/2026 היום'.match(R)[0]))")
+    assert out == "27/12/2026"
