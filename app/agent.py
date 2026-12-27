@@ -129,11 +129,19 @@ def get_model_client() -> ModelClient:
 # The turn
 # ---------------------------------------------------------------------------
 
+def display_date(day) -> str:
+    """A date as people in the studio read it: DD/MM/YYYY."""
+    return day.strftime("%d/%m/%Y")
+
+
 def build_system(db: Session) -> list[dict]:
     today = datetime.now(ZoneInfo(settings.timezone)).date()
-    text = SYSTEM_PATH.read_text(encoding="utf-8").replace("{{TODAY}}", today.isoformat())
+    text = (SYSTEM_PATH.read_text(encoding="utf-8")
+            .replace("{{TODAY_ISO}}", today.isoformat())
+            .replace("{{TODAY}}", display_date(today)))
     # One cached block: tools + system form the stable prefix every turn reuses.
     # The date is Israel's (spec.md, section 5), so it changes once a day, at local midnight.
+    # People read DD/MM/YYYY; the tools take YYYY-MM-DD.
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 

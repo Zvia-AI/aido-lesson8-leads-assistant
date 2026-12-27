@@ -58,8 +58,26 @@ def test_today_is_israel_date_and_cached(monkeypatch):
     monkeypatch.setattr(agent_module, "datetime", FixedNow)
     with SessionLocal() as db:
         [block] = build_system(db)
-    assert "היום 2027-01-01, לפי שעון ישראל" in block["text"]
-    assert "{{TODAY}}" not in block["text"]
+    assert "היום 01/01/2027 (בכלים: 2027-01-01), לפי שעון ישראל" in block["text"]
+    assert "{{TODAY}}" not in block["text"] and "{{TODAY_ISO}}" not in block["text"]
+
+
+def test_people_read_dates_as_dd_mm_yyyy_and_tools_keep_iso(monkeypatch):
+    class FixedNow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 27, 10, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(agent_module, "datetime", FixedNow)
+    with SessionLocal() as db:
+        [block] = build_system(db)
+    assert "תאריכים בתשובה ובסיכום בתבנית DD/MM/YYYY" in PROMPT
+    assert "YYYY-MM-DD היא רק לכלים" in PROMPT
+    summary = block["text"].split("**סיכום הליד:**", 1)[1].split("לשמור את הליד?", 1)[0]
+    assert "- תאריך פנייה: 27/12/2026" in summary
+    # The tools still describe and take ISO dates.
+    props = registry.TOOLS[0]["input_schema"]["properties"]
+    assert props["inquiry_date_from"]["description"].startswith("YYYY-MM-DD")
     assert block["cache_control"] == {"type": "ephemeral"}
 
 
