@@ -181,17 +181,51 @@ def _summarise_result(result_text: str) -> str:
     return result_text[:90]
 
 
+# What a person sees when the model fails (spec.md, section 6). Never the raw error: that goes to the runs row.
+MODEL_BUSY_TEXT = "המודל עמוס כרגע. אפשר לנסות שוב בעוד דקה."
+MODEL_DOWN_TEXT = "המודל לא זמין כרגע. אפשר לנסות שוב בעוד כמה דקות."
+NO_CONNECTION_TEXT = "אין חיבור למודל כרגע. אפשר לבדוק את החיבור לאינטרנט ולנסות שוב."
+BAD_KEY_TEXT = "מפתח הגישה למודל לא תקין. צריך לבדוק את ההגדרות של השרת."
+REJECTED_TEXT = "המודל דחה את הבקשה. אפשר לנסח אותה אחרת, או לפתוח שיחה חדשה."
+UNKNOWN_ERROR_TEXT = "משהו השתבש, והתקלה נרשמה. אפשר לנסות שוב."
+NOT_SAVED_TEXT = "התשובה לא נשמרה."
+LEAD_SAVED_TEXT = "הליד של {name} נשמר לפני התקלה, ואין צורך להוסיף אותו שוב."
+
+
 def _friendly(exc: Exception) -> str:
+    """A clear Hebrew message for a failed turn, chosen by the kind of failure."""
     if anthropic is not None:
-        if isinstance(exc, (anthropic.RateLimitError, getattr(anthropic, "OverloadedError", anthropic.RateLimitError))):
-            return "The model is busy right now. Try again in a minute."
-        if isinstance(exc, anthropic.AuthenticationError):
-            return "The model key is not valid. Check ANTHROPIC_API_KEY."
-        if isinstance(exc, anthropic.APIConnectionError):
-            return "Could not reach the model. Check the connection and try again."
-        if isinstance(exc, anthropic.BadRequestError):
-            return f"The request was rejected: {exc.message if hasattr(exc, 'message') else exc}"
-    return "Something went wrong on our side. The error was recorded; try again."
+        busy = tuple(c for c in (anthropic.RateLimitError, getattr(anthropic, "OverloadedError", None)) if c)
+        down = tuple(c for c in (anthropic.InternalServerError, getattr(anthropic, "ServiceUnavailableError", None)) if c)
+        if isinstance(exc, busy):
+            return MODEL_BUSY_TEXT
+        if isinstance(exc, down):
+            return MODEL_DOWN_TEXT
+        if isinstance(exc, anthropic.APIConnectionError):  # timeouts included
+            return NO_CONNECTION_TEXT
+        if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
+            return BAD_KEY_TEXT
+        if isinstance(exc, (anthropic.BadRequestError, anthropic.UnprocessableEntityError)):
+            return REJECTED_TEXT
+        if isinstance(exc, anthropic.APIStatusError) and getattr(exc, "status_code", 0) in (503, 529):
+            return MODEL_DOWN_TEXT
+    return UNKNOWN_ERROR_TEXT
+
+
+def _added_lead_name(result_text: str) -> list[str]:
+    try:
+        result = json.loads(result_text)
+    except ValueError:
+        return []
+    if isinstance(result, dict) and result.get("added") and isinstance(result.get("lead"), dict):
+        return [str(result["lead"].get("name", ""))]
+    return []
+
+
+def _error_message(exc: Exception, saved_leads: list[str]) -> str:
+    parts = [_friendly(exc), NOT_SAVED_TEXT]
+    parts += [LEAD_SAVED_TEXT.format(name=name) for name in saved_leads]
+    return " ".join(parts)
 
 
 def run_turn(db: Session, *, user: User, conversation: Conversation | None, text: str,
@@ -225,6 +259,7 @@ def run_turn(db: Session, *, user: User, conversation: Conversation | None, text
     pieces: list[str] = []
     tool_calls = 0
     tool_names: list[str] = []
+    saved_leads: list[str] = []  # leads add_lead saved whole in this turn, before any failure
 
     def finish_run(status: str, error: str | None = None) -> None:
         run.status = status
@@ -269,6 +304,8 @@ def run_turn(db: Session, *, user: User, conversation: Conversation | None, text
                     tool_input = tu.get("input") or {}
                     yield {"type": "tool", "name": tu["name"], "status": "start", "summary": _summarise_input(tool_input)}
                     result_text = registry.execute(tu["name"], tool_input, db, user_id=user.id)
+                    if tu["name"] == "add_lead":
+                        saved_leads += _added_lead_name(result_text)
                     yield {"type": "tool", "name": tu["name"], "status": "done", "summary": _summarise_result(result_text)}
                     results.append({"type": "tool_result", "tool_use_id": tu["id"], "content": result_text})
                 messages.append({"role": "assistant", "content": blocks})
@@ -299,6 +336,8 @@ def run_turn(db: Session, *, user: User, conversation: Conversation | None, text
         finish_run("aborted")
         raise
     except Exception as exc:  # noqa: BLE001 - every failure becomes a run row and a visible message
+        # No partial reply is saved: the assistant message is written only at the end, and
+        # anything not yet committed is rolled back. A lead add_lead already saved stays whole.
         db.rollback()
         finish_run("error", f"{type(exc).__name__}: {exc}"[:2000])
-        yield {"type": "error", "message": _friendly(exc)}
+        yield {"type": "error", "message": _error_message(exc, saved_leads)}

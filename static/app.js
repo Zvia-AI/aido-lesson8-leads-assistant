@@ -191,7 +191,8 @@
     const meta = document.createElement("div"); meta.className = "meta"; bot.querySelector(".msg-body").appendChild(meta);
     state.streaming = true; $("send").disabled = true; setStatus("מכינים תשובה…");
     let full = "";
-    const showError = (message) => { full += `\n\n**שגיאה:** ${message}`; renderInto(body, full); };
+    // A failed turn saves no partial reply, so the screen does not keep one either: the error replaces it.
+    const showError = (message) => { full = `**שגיאה:** ${message}`; renderInto(body, full); bot.classList.add("failed"); };
     try {
       const res = await fetch("/api/chat", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
