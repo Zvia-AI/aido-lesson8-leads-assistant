@@ -43,7 +43,7 @@ def db():
 
 @pytest.fixture
 def logged_in(client):
-    r = client.post("/api/login", json={"name": "Dana", "password": "test-pass"})
+    r = client.post("/api/login", json={"name": "tester", "password": "test-pass"})
     assert r.status_code == 200, r.text
     return r.json()
 

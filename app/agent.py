@@ -36,8 +36,10 @@ except ImportError:  # pragma: no cover
 
 MAX_TOOL_ROUNDS = 6
 SYSTEM_PATH = ROOT / "app" / "prompts" / "system.md"
-FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1"}
-REFUSAL_TEXT = "I can't help with that request. If it is about the leads, try rephrasing it."
+REFUSAL_TEXT = "אי אפשר לעזור בבקשה הזו. אם היא קשורה ללידים, אפשר לנסח אותה אחרת."
+NO_REPLY_TEXT = "(לא נשמרה תשובה)"
+TOO_MANY_STEPS_TEXT = "\n\nעצרתי אחרי יותר מדי שלבים. אפשר לשאול שוב, בצורה ממוקדת יותר."
+CUT_SHORT_TEXT = "\n\n(התשובה נקטעה באורך המרבי.)"
 
 
 # ---------------------------------------------------------------------------
@@ -102,11 +104,7 @@ class AnthropicModelClient:
         }
         if tools:  # the API does not take an empty tool list
             kwargs["tools"] = tools
-        if settings.model in FALLBACK_MODELS:
-            # Server-side fallback: a safety refusal on the primary model is retried on a substitute.
-            kwargs["betas"] = ["server-side-fallback-2026-07-01"]
-            kwargs["fallbacks"] = "default"
-        with self.client.beta.messages.stream(**kwargs) as stream:
+        with self.client.messages.stream(**kwargs) as stream:
             for event in stream:
                 if event.type == "text":
                     yield ModelEvent(type="text", text=event.text)
@@ -135,6 +133,7 @@ def build_system(db: Session) -> list[dict]:
     today = datetime.now(ZoneInfo(settings.timezone)).date()
     text = SYSTEM_PATH.read_text(encoding="utf-8").replace("{{TODAY}}", today.isoformat())
     # One cached block: tools + system form the stable prefix every turn reuses.
+    # The date is Israel's (spec.md, section 5), so it changes once a day, at local midnight.
     return [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
 
 
@@ -152,8 +151,8 @@ def _history(db: Session, conversation_id: int, exclude_id: int) -> list[dict]:
         else:
             msgs.append({"role": m.role, "content": m.content})
     if msgs and msgs[-1]["role"] == "user":
-        msgs[-1]["content"] += "\n\n(no reply was recorded)"
-        msgs.append({"role": "assistant", "content": "(no reply was recorded)"})
+        msgs[-1]["content"] += "\n\n" + NO_REPLY_TEXT
+        msgs.append({"role": "assistant", "content": NO_REPLY_TEXT})
     return msgs
 
 
@@ -251,7 +250,7 @@ def run_turn(db: Session, *, user: User, conversation: Conversation | None, text
                 if not tool_uses:
                     break
                 if round_no >= MAX_TOOL_ROUNDS:
-                    note = "\n\nI stopped after too many tool steps. Please ask again, more specifically."
+                    note = TOO_MANY_STEPS_TEXT
                     pieces.append(note)
                     yield {"type": "text", "text": note}
                     break
@@ -273,7 +272,7 @@ def run_turn(db: Session, *, user: User, conversation: Conversation | None, text
                 pieces.append(REFUSAL_TEXT)
                 yield {"type": "text", "text": REFUSAL_TEXT}
             elif stop.stop_reason == "max_tokens":
-                note = "\n\n(Reply cut short at the length limit.)"
+                note = CUT_SHORT_TEXT
                 pieces.append(note)
                 yield {"type": "text", "text": note}
             break

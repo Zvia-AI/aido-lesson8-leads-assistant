@@ -48,12 +48,13 @@ def _env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
-# Prices per million tokens, USD, as of writing (October 2026). Check the
-# pricing page before quoting a client; the numbers move.
+DEFAULT_MODEL = "claude-sonnet-5-6"
+
+# Prices per million tokens, USD, for the model we run. The daily cap counts money,
+# so a model must have an exact entry here or the server does not start
+# (architecture.md, "The model"). Add a row when MODEL changes.
 PRICES_PER_MTOK: dict[str, dict[str, float]] = {
-    "claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
-    "claude-sonnet-5-5": {"input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50},
-    "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125},
+    "claude-sonnet-5-6": {"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50},
 }
 
 
@@ -97,6 +98,11 @@ def load_settings() -> Settings:
     if missing:
         raise RuntimeError(f"Missing required variables: {', '.join(missing)}. Set them in .env or the environment.")
 
+    model = _env("MODEL", DEFAULT_MODEL)
+    if provider == "anthropic" and model not in PRICES_PER_MTOK:
+        raise RuntimeError(f"MODEL {model!r} has no exact price in PRICES_PER_MTOK (app/config.py), so the daily cap "
+                           f"cannot count it. Known: {', '.join(PRICES_PER_MTOK)}.")
+
     database_url = _env("DATABASE_URL", "sqlite:///./local.db")
     # Railway's Postgres plugin hands out postgresql:// URLs; SQLAlchemy needs the driver name.
     if database_url.startswith("postgres://"):
@@ -109,12 +115,12 @@ def load_settings() -> Settings:
         app_secret=app_secret,
         database_url=database_url,
         anthropic_api_key=api_key,
-        model=_env("MODEL", "claude-opus-5-5"),
+        model=model,
         model_effort=_env("MODEL_EFFORT", "medium"),
         max_tokens=int(_env("MAX_TOKENS", "2048")),
         history_limit=int(_env("HISTORY_LIMIT", "20")),
         rate_limit_per_hour=int(_env("RATE_LIMIT_PER_HOUR", "30")),
-        daily_cap_usd=float(_env("DAILY_CAP_USD", "3.00")),
+        daily_cap_usd=float(_env("DAILY_CAP_USD", "1.00")),
         timezone=_env("TIMEZONE", "Asia/Jerusalem"),
         model_provider=provider,
         session_hours=int(_env("SESSION_HOURS", "72")),

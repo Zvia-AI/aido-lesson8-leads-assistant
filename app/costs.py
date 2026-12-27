@@ -25,12 +25,8 @@ class Usage:
 
 
 def price_table(model: str) -> dict[str, float] | None:
-    if model in PRICES_PER_MTOK:
-        return PRICES_PER_MTOK[model]
-    for key, table in PRICES_PER_MTOK.items():  # tolerate a dated suffix
-        if model.startswith(key):
-            return table
-    return None
+    """The exact price row for this model name, or None (the fake model has none)."""
+    return PRICES_PER_MTOK.get(model)
 
 
 def cost_usd(model: str, usage: Usage) -> float:

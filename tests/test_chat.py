@@ -1,4 +1,5 @@
 """Integration tests: the API with the model replaced by a scripted fake."""
+from app import agent as agent_module
 from app.agent import ModelEvent, run_turn
 from app.costs import Usage
 from app.db import Message, Run, SessionLocal, User
@@ -46,7 +47,7 @@ def test_chat_streams_text_and_saves_once(client, db, logged_in, fake):
 def test_refusal_is_reported_not_hidden(client, db, logged_in, fake):
     fake.turns.append([ModelEvent(type="stop", stop_reason="refusal", usage=Usage(50, 0), content=[])])
     events = read_sse(client.post("/api/chat", json={"message": "do something odd"}))
-    assert any(e["type"] == "text" and "can't help" in e["text"] for e in events)
+    assert any(e["type"] == "text" and e["text"] == agent_module.REFUSAL_TEXT for e in events)
     conv_id = events[0]["conversation_id"]
     assert db.query(Run).filter_by(conversation_id=conv_id).one().status == "refusal"
 
@@ -58,7 +59,7 @@ def test_dropped_connection_leaves_no_half_row(client, db, logged_in, fake):
         ModelEvent(type="stop", stop_reason="end_turn", usage=Usage(10, 5), content=[{"type": "text", "text": "x"}]),
     ])
     with SessionLocal() as s:
-        user = s.query(User).filter_by(name="Dana").one()
+        user = s.query(User).filter_by(name="tester").one()
         gen = run_turn(s, user=user, conversation=None, text="cut me off", client=fake)
         meta = next(gen)
         first = next(gen)
