@@ -72,7 +72,8 @@ def test_dropped_connection_leaves_no_half_row(client, db, logged_in, fake):
 
 
 def test_startup_prints_the_seed_report(client, capsys):
-    # The startup log prints one line, so a first start can be checked.
+    # The startup log prints one line, so a first start can be checked. The session's first
+    # start already loaded the leads, so this second start reports zero, as a restart does.
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -80,5 +81,5 @@ def test_startup_prints_the_seed_report(client, capsys):
     capsys.readouterr()
     with TestClient(app):
         pass
-    assert "seed report: schema_version: 1" in capsys.readouterr().out
+    assert "seed report: schema_version: 1, leads_seeded: 0" in capsys.readouterr().out
 

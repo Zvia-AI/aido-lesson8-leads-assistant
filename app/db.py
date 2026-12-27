@@ -6,10 +6,12 @@ version is live so a later real migration tool has somewhere to start.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import csv
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import (
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -90,6 +92,23 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
 
+class Lead(Base):
+    """One lead of the studio (spec.md, section 5). The phone is the duplicate key."""
+
+    __tablename__ = "leads"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_name: Mapped[str] = mapped_column(String(80))
+    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    service_type: Mapped[str] = mapped_column(String(60))
+    property_type: Mapped[str] = mapped_column(String(60))
+    source: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    stage: Mapped[str] = mapped_column(String(60), index=True)
+    estimated_value: Mapped[int | None] = mapped_column(Integer, nullable=True)  # ILS
+    created_on: Mapped[date] = mapped_column(Date, index=True)  # the day the lead came in
+    consultation_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
 # ---------------------------------------------------------------------------
 # Engine and session
 # ---------------------------------------------------------------------------
@@ -119,13 +138,46 @@ def get_db():
 # ---------------------------------------------------------------------------
 
 def init_db(bind=None, data_dir: Path | None = None) -> dict:
-    """Create tables and record the schema version."""
+    """Create tables, record the schema version, and load the starting leads if the table is empty."""
     bind = bind or engine
     data_dir = data_dir or (ROOT / "data")
     Base.metadata.create_all(bind)
-    report = {"schema_version": SCHEMA_VERSION}
+    report = {"schema_version": SCHEMA_VERSION, "leads_seeded": 0}
     with Session(bind) as db:
         if db.scalar(select(func.count()).select_from(SchemaVersion)) == 0:
             db.add(SchemaVersion(version=SCHEMA_VERSION))
             db.commit()
+        if db.scalar(select(func.count()).select_from(Lead)) == 0:
+            report["leads_seeded"] = _seed_leads(db, data_dir / "leads.csv")
     return report
+
+
+def _blank_to_none(value: str | None) -> str | None:
+    value = (value or "").strip()
+    return value or None
+
+
+def _seed_leads(db: Session, path: Path) -> int:
+    """Load data/leads.csv in one transaction: all rows or none."""
+    if not path.exists():
+        return 0
+    rows = []
+    with path.open(encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            value = _blank_to_none(r["estimatedValue"])
+            consultation = _blank_to_none(r["consultationDate"])
+            rows.append(Lead(
+                client_name=r["clientName"].strip(), phone=r["phone"].strip(), email=_blank_to_none(r["email"]),
+                service_type=r["serviceType"].strip(), property_type=r["propertyType"].strip(),
+                source=_blank_to_none(r["source"]), stage=r["stage"].strip(),
+                estimated_value=int(value) if value else None,
+                created_on=date.fromisoformat(r["createdAt"].strip()),
+                consultation_date=date.fromisoformat(consultation) if consultation else None,
+            ))
+    try:
+        db.add_all(rows)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return len(rows)
